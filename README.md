@@ -1,107 +1,108 @@
 # dsh-free-tts
 
-**Local, free read-aloud for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).**  
-`dsh-free-tts` replaces cloud TTS with a loopback-only Qwen3-TTS GGUF Plus sidecar. Text stays on your machine; there is no per-character billing and no cloud TTS request.
+**为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 提供本地、免费的朗读插件。**  
+`dsh-free-tts` 用只监听本机回环地址的 Qwen3-TTS GGUF Plus 服务替代云端语音合成。文字不离开你的电脑，没有按字符计费，也不会发起云端语音合成请求。
 
-> Version **1.0.1**. Tested with DSH Desktop `0.3.0-rc.2` on Windows + NVIDIA CUDA.
+> 当前版本：**v1.0.1**。已在 **DSH Desktop 0.3.0-rc.2 + Windows + NVIDIA CUDA** 环境实测通过。
 
-## Features
+## 功能
 
-- **Local synthesis** — `127.0.0.1:8898`, raw 24 kHz mono s16le PCM. Only loopback is allowed.
-- **Two reading scopes** — read only the final prose block, or every narration/final prose block in the turn.
-- **Continuous reading** — new assistant prose starts playing as it appears; speaker buttons stay blue while the mode is on.
-- **Pause / resume / stop** — click the speaker to pause or resume immediately; click twice quickly to stop. Switching conversations stops the previous reading; continuous mode resumes on the next manual click with the new conversation's latest prose.
-- **Right-click menu on any speaker**
-  - Model power switch at the top, with confirmation dialogs for both disabling and enabling. Disabling unloads the model and releases VRAM while keeping the sidecar online.
-  - Reading mode: read parenthetical/bracketed text or skip it. Supports nested `()`, `（）`, `[]`, `［］`, `【】`, `{}`, `｛｝`; persisted by the sidecar.
-  - Read all prose / only final prose.
-  - Continuous reading mode.
-  - **Speed 0.5×–2.0× in 0.1 steps**, persisted locally. Playback uses WSOLA time-scaling, so **pitch and formants stay intact**; changing speed reflows the already buffered audio from the current position.
-- **Custom voices** — next to the official voice selector, upload 5–15 s clean single-speaker audio or video. FFmpeg extracts/converts the audio; the local engine builds a reusable voice profile. Common audio and video containers are supported (WAV/MP3/M4A/AAC/FLAC/OGG/Opus; MP4/MOV/MKV/WEBM/AVI with audio). This is local voice cloning / speaker conditioning, not weight fine-tuning.
-- **Selected voice follows DSH** — the Host provider observes `ctx.textToSpeech` and syncs DSH's selected voice to the sidecar; manual, read-all and continuous paths all use that voice.
-- **Status inside the composer** — the reading/paused chip is display-only inside the input composer and never covers message text or catches clicks.
-- **Cleanup on exit** — the sidecar watches both the Host process and the DSH desktop owner process and releases GPU memory when DSH fully exits.
+- **本地合成**：只监听 `127.0.0.1:8898`，输出 24 kHz 单声道 s16le 原始 PCM，不向公网暴露接口。
+- **两种朗读范围**：只读本轮最后一段正文，或者读出本轮所有旁白和正文。
+- **持续朗读**：开启后，助手一输出新正文就自动朗读；持续朗读开启期间，对话里的喇叭按钮保持蓝色常亮。
+- **暂停 / 继续 / 结束**：点一下喇叭立即暂停或继续；短时间内再点一次可结束朗读。切换对话时会停止上一个对话的朗读；持续朗读模式下，切过去后需要手动点一次喇叭，才会从新对话最新正文开始读。
+- **右键喇叭菜单**
+  - 顶部是**本地语音模型开关**，关闭和开启都有确认弹窗。关闭后会卸载模型、释放显存，但 sidecar 仍保持在线；再次开启会重新加载并预热。
+  - **括号文本过滤**：选择「读括号内文字」或「不读括号内文字」。支持 `()`、`（）`、`[]`、`［］`、`【】`、`{}`、`｛｝` 及嵌套括号，设置持久化保存。
+  - **读出所有正文 / 只读最后的正文**。
+  - **持续朗读模式**。
+  - **语速 0.5×–2.0×，步进 0.1×**，设置保存在本机。采用 WSOLA 时间伸缩，调整语速时**音高和共振峰保持不变**；拖动滑条会从当前位置重新排布已经缓冲的音频。
+- **自定义音色**：在官方朗读设置页的音色下拉旁边会出现「＋ 自定义音色」。上传约 5–15 秒清晰、单人、噪声少的人声音频或视频，FFmpeg 会自动提取音轨并转成 24 kHz 单声道；本地引擎据此制作可复用的音色配置。常见音频和视频容器都支持。这个功能做的是本地音色克隆 / 说话人条件提取，不是微调模型权重。
+- **跟随 DSH 当前选中的音色**：Host Provider 会监听 `ctx.textToSpeech`，把 DSH 选择的音色实时同步给 sidecar；手动单条、读全部正文和持续朗读三条路径都使用当前音色。
+- **状态条融入输入框**：输入框底部的「朗读中 / 朗读已暂停」只用于显示，不挡住回复文字，也不接收点击；只有真正点到喇叭按钮才会切换朗读状态。
+- **退出自动释放显存**：sidecar 同时监视 Host 进程和 DSH 桌面主进程；完全退出 DSH 后会结束推理进程并释放显存。
 
-## Download the model on demand
+## 按需下载模型
 
-The plugin tarball is code-only: it does **not** include the multi-GB model weights, compiled llama.cpp CUDA runtime, FFmpeg or private voice recordings. After installing/enabling the plugin, run the included one-click downloader from the package/repository folder:
+插件的发布包只包含代码和小型资源，**不包含几 GB 的模型权重、编译好的 llama.cpp CUDA 运行库、FFmpeg 或私人音色录音**。安装并启用插件后，在插件包或仓库目录运行一键下载脚本：
 
 ```powershell
 setup.bat
-# or: py -3.14 sidecar\bootstrap.py
+# 或者：py -3.14 sidecar\bootstrap.py
 ```
 
-It asks nothing destructive and can be interrupted safely:
+脚本可以随时中断，重新运行会继续：
 
-- Downloads the ready-to-run 1.7B Base GGUF/ONNX export from Hugging Face (`Solidaxel/Qwen3-TTS-GGUF`, pinned revision) into `%LOCALAPPDATA%\dsh-free-tts\model-base`. Total model files are about 2.4 GB including embeddings.
-- Uses `huggingface.co` first, then `hf-mirror.com`, then `Emerald7664/Qwen3-TTS-ONNX` as mirrors. Every file has a pinned byte size, is resumable by HTTP Range, verified for completeness and reused on re-run.
-- Calls the bundled MIT runtime installer to create `.venv`, download the pinned llama.cpp runtime/CUDA DLLs and FFmpeg, and install Python dependencies.
-- Writes an ignored `dsh-free-tts.local.json` under the DSH Desktop harness home pointing the provider at the downloaded model/runtime. Restart DSH after setup completes.
+- 从 Hugging Face 的 `Solidaxel/Qwen3-TTS-GGUF` 固定版本下载可直接运行的 1.7B Base GGUF/ONNX 模型到 `%LOCALAPPDATA%\dsh-free-tts\model-base`，包含 embeddings 共约 **2.28 GB / 25 个文件**。
+- 下载顺序为 `huggingface.co` → `hf-mirror.com` → `Emerald7664/Qwen3-TTS-ONNX` 备用镜像。每个文件都按固定字节数校验，支持 HTTP Range 断点续传和重试。
+- 调用随包附带的安装器创建 Python 虚拟环境、下载固定版本的 llama.cpp/CUDA 运行库与 FFmpeg，并安装 Python 依赖。
+- 自动在 DSH Desktop 的 harness 数据目录写入被 Git 忽略的 `dsh-free-tts.local.json`，指向已经下好的模型和运行时。完成后重启 DSH 即可。
 
-Use `py -3.14 sidecar\bootstrap.py --model-only` to download weights only. The default built-in `gemini` slot uses the bundled synthetic reference sample; replace it with your own recording or create additional voices through the UI. The downloader needs Python **3.14** on Windows x64 (the engine's requirement), a working network connection and enough disk space (allow at least 8 GB).
+只想下载权重、不安装运行时，可运行 `py -3.14 sidecar\bootstrap.py --model-only`。内置 `gemini` 音色使用随包附带的小型合成参考音频；你可以换成自己的录音，也可以在界面里创建更多音色。下载器需要 Windows x64 上的 **Python 3.14**、可用的网络连接和足够磁盘空间（建议至少预留 8 GB）。
 
-## Requirements
+## 运行要求
 
-This repository ships the DSH Host provider, browser client, Python sidecar, a small vendored MIT inference source snapshot and the on-demand installer. It does **not** commit model weights, compiled llama.cpp runtime, FFmpeg binaries, private voice profiles or third-party reference recordings.
+本仓库提供 DSH Host Provider、浏览器客户端、Python sidecar、随包附带的小型 MIT 推理源码以及按需下载脚本。不包含模型权重、编译后的 llama.cpp 运行库、FFmpeg 二进制、私人音色配置或第三方参考录音。
 
-You need:
+你还需要：
 
-1. DSH Desktop with the official **Read aloud** bundle (`@deepseek-ai/dsh-read-aloud-bundle`) available.
-2. A separately prepared `qwen3-tts-gguf-plus-eval` project containing:
-   - the exported GGUF/ONNX model directory (`model-base`: Talker/Predictor GGUF + Encoder/Decoder ONNX);
-   - a Python environment with the project's inference dependencies (llama.cpp CUDA, ONNX Runtime CUDA, NumPy, etc.).
-3. A 5–15 s clean mono/stereo reference recording you have the right to use, for the built-in `gemini` voice slot (or your own reference audio).
-4. FFmpeg only if you want to upload custom audio/video voices.
+1. 已安装 DSH Desktop，并且官方 **朗读** 插件（`@deepseek-ai/dsh-read-aloud-bundle`）可用。
+2. 运行 `setup.bat` 后生成的模型、Python 环境和推理运行库。
+3. 如果要把内置 `gemini` 音色换成自己的声音，需要一段你拥有使用权的 5–15 秒清晰参考录音。
+4. 上传自定义音频或视频音色时需要 FFmpeg；一键安装脚本会自动下载。
 
-## Install
+## 安装
 
-From a GitHub Release, install the attached package tarball through DSH's **Plugins → Add plugin** flow, or use the DSH CLI your build provides with the local `.tgz`. For development:
+从 GitHub Release 下载 `dsh-free-tts-1.0.1.tgz`，通过 DSH 的 **插件 → 添加插件** 安装；或者使用你的 DSH 版本提供的命令行：
 
 ```powershell
-dsh plugin --profile <profile> add <path-to-dsh-free-tts-1.0.1.tgz>
+dsh plugin --profile <配置名> add <dsh-free-tts-1.0.1.tgz 的路径>
 ```
 
-Enabling `dsh-free-tts` inserts the local Host provider and disables the shipped cloud `text-to-speech-deepseek` row. Keep the official Read aloud UI/controller bundle enabled.
+启用 `dsh-free-tts` 后，它会插入本地 Provider，并禁用官方云端 `text-to-speech-deepseek` 配置。官方朗读的界面、控制器和注册表需要保持启用。
 
-## Configure
+## 配置
 
-No machine-specific paths or private voice files are committed. Provide paths with environment variables:
+仓库不提交任何本机路径或私人音色。可以通过环境变量提供路径：
 
-| Variable | Purpose |
+| 环境变量 | 用途 |
 |---|---|
-| `DSH_FREE_TTS_PROJECT_DIR` | Path to your `qwen3-tts-gguf-plus-eval` project |
-| `DSH_FREE_TTS_PYTHON` | Python executable of its inference environment |
-| `DSH_FREE_TTS_REF_AUDIO` | Reference WAV/JSON for the built-in `gemini` voice |
-| `DSH_FREE_TTS_MODEL_DIR` | Model directory, relative to project dir (default `model-base`) |
-| `DSH_FREE_TTS_REF_TEXT` | Optional exact transcript; empty uses zero-shot speaker embedding |
-| `DSH_FREE_TTS_VOICES_DIR` | Directory for custom voice profiles and the saved reading mode |
-| `DSH_FREE_TTS_FFMPEG` | FFmpeg executable for custom voice uploads |
-| `DSH_FREE_TTS_LOG_FILE` | Optional sidecar log file |
-| `DSH_FREE_TTS_LOCAL_CONFIG` | Optional JSON file containing any of the above provider config keys |
+| `DSH_FREE_TTS_PROJECT_DIR` | 推理工程目录；包含 `qwen3_tts_gguf` 包 |
+| `DSH_FREE_TTS_PYTHON` | 推理用 Python 虚拟环境解释器 |
+| `DSH_FREE_TTS_REF_AUDIO` | 内置 `gemini` 音色使用的参考 WAV 或 JSON |
+| `DSH_FREE_TTS_MODEL_DIR` | 模型目录，可相对工程目录或绝对路径（默认 `model-base`） |
+| `DSH_FREE_TTS_REF_TEXT` | 可选准确逐字稿；留空使用零样本说话人向量 |
+| `DSH_FREE_TTS_VOICES_DIR` | 自定义音色配置与朗读模式保存目录 |
+| `DSH_FREE_TTS_FFMPEG` | 上传自定义音色时使用的 FFmpeg 可执行文件 |
+| `DSH_FREE_TTS_LOG_FILE` | 可选 sidecar 日志文件 |
+| `DSH_FREE_TTS_LOCAL_CONFIG` | 可选的本地 JSON 配置文件路径 |
 
-Alternatively place a `dsh-free-tts.local.json` next to the installed package or in the Host working directory with keys such as `projectDir`, `pythonPath`, `refAudio`, `voicesDir`, `ffmpeg`, `logFile`. That file is ignored by this repository. If required paths are missing, the provider reports the missing key in its availability message instead of starting a broken engine.
+也可以在安装目录、DSH 工作目录或 DSH Desktop 的 harness 目录放置 `dsh-free-tts.local.json`，写入 `projectDir`、`pythonPath`、`refAudio`、`voicesDir`、`ffmpeg`、`logFile` 等键。该文件被 `.gitignore` 排除。必要路径缺失时，Provider 的可用性提示会直接指出缺少哪一项，不会静默启动一个不可用的引擎。
 
-Startup is automatic (~6 s model load + warm-up on the tested machine). Right-click a speaker → top switch lets you unload/reload the model at any time.
+测试机上的启动过程约为 6 秒模型加载加预热。运行中随时可以右键喇叭，用最上面的模型开关卸载或重新加载模型。
 
-## Local-only data
+## 本机数据
 
-Your recordings, generated custom voice profiles, logs and `dsh-free-tts.local.json` stay on your machine and are excluded from Git and npm packages. Only you are responsible for having permission to clone and publish any voice.
+你的录音、生成的自定义音色、日志和 `dsh-free-tts.local.json` 都只保存在本机，不会进入 Git 或发布包。克隆或公开任何声音前，请确认你拥有相应授权。
 
-## Architecture
+## 目录结构
 
-- `index.js` — Host Provider registered into `ctx.textToSpeech` (`deepseek-tts`). Spawns/monitors the sidecar, syncs the selected voice, updates the dynamic voice list, and owns lifecycle cleanup.
-- `sidecar/tts_sidecar.py` — loopback HTTP API: `/health`, `/voices`, `/reading-mode`, `/preferred-voice`, `/engine`, `/synthesize`. Loads the GGUF Plus engine, applies bracket filtering, manages voice profiles, unloads/reloads the engine and emits PCM.
-- `client.js` — plain browser module loaded by DSH's client loader. Adds the custom reader (manual, read-all and continuous), pause/resume, WSOLA speed reflow, right-click menu, voice manager UI, confirm dialogs and composer status chip.
-- `cordis.patch.yml` — portable bundle patch. Paths are resolved at runtime from env/local config, never hardcoded here.
+- `index.js`：DSH Host Provider，注册到 `ctx.textToSpeech`（id 为 `deepseek-tts`）。负责启动和监控 sidecar、同步 DSH 选中的音色、更新动态音色列表和生命周期清理。
+- `sidecar/tts_sidecar.py`：只监听回环地址的 HTTP 服务，提供 `/health`、`/voices`、`/reading-mode`、`/preferred-voice`、`/engine`、`/synthesize`。负责加载 GGUF Plus 引擎、过滤括号内容、管理音色、卸载和重载模型以及输出 PCM。
+- `client.js`：通过 DSH 客户端模块加载器运行的原生浏览器脚本。提供手动、读全部和持续三种朗读方式，以及暂停继续、WSOLA 倍速重排、右键菜单、音色管理、确认弹窗和输入框状态条。
+- `cordis.patch.yml`：可移植的插件配置补丁。路径在运行时从环境变量或本地配置解析，不写死个人路径。
+- `sidecar/bootstrap.py`、`setup.bat`、`sidecar/model-manifest.json`：安装后的按需下载器、固定版本清单、校验大小与镜像。
+- `runtime/`：随包附带的小型 MIT 推理源码及安装脚本；大体积运行库在安装后按需下载。
 
-## Known limitations
+## 已知限制
 
-- Windows + NVIDIA CUDA is the tested platform; other GPUs/OSes depend on the separately installed GGUF Plus engine.
-- Custom voice creation needs FFmpeg and 5–15 s of clean speech; very short clips are rejected and longer uploads use the first 15 s.
-- Continuous mode only reads assistant prose that has appeared; it does not read tool logs, code blocks or private reasoning.
-- The first sentence waits for the full sentence to be synthesized before WSOLA stretching; later sentences are queued and played back-to-back.
-- The settings/voice selector page is owned by DSH's official Read aloud bundle; its labels come from the official UI.
+- 主要实测环境为 Windows + NVIDIA CUDA；其他显卡或系统取决于你自行准备的推理运行时。
+- 创建自定义音色需要 FFmpeg 和 5–15 秒干净人声；过短会被拒绝，超过 15 秒只截取前 15 秒。
+- 持续朗读只读取已经出现的助手正文，不朗读工具日志、代码块或思考内容。
+- 为了让保音高变速质量稳定，每句话会先完整合成再做 WSOLA 时间伸缩，因此第一句起播会比直接流式稍慢；后续句子仍会排队连续播放。
+- 音色选择和设置页由官方朗读插件提供，页面上的部分文案来自官方界面。
+- 当前只在 DSH Desktop `0.3.0-rc.2` 实测通过；`engines.dsh` 声明为 `^0.3.0-rc.2`，不宣称兼容其它主版本。
 
-## License
+## 开源协议
 
-[MIT](LICENSE). This project is not affiliated with DeepSeek AI; DeepSeek Harness and Qwen are names of their respective projects.
+本项目采用 [MIT 协议](LICENSE)。随包附带的推理源码来自 Qwen3-TTS GGUF Plus / 上游 Qwen3-TTS-GGUF（MIT），详见 `runtime/LICENSE`。本项目与 DeepSeek AI 无隶属关系；DeepSeek Harness、Qwen 等名称归各自项目所有。
