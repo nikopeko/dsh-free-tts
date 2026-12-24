@@ -1,0 +1,13 @@
+{
+  "id": "claude",
+  "name": "Claude",
+  "builtin": true,
+  "createdAt": "2026-12-24T21:34:46.045Z",
+  "durationSec": 8.82,
+  "sourceFilename": "claude_03.wav",
+  "refText": "",
+  "language": "Chinese",
+  "engine": "qwen3-tts-gguf-plus",
+  "sourceDurationSec": 8.82,
+  "pinnedDefault": true
+}

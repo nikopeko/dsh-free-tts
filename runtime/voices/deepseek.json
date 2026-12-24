@@ -1,0 +1,13 @@
+{
+  "id": "deepseek",
+  "name": "DeepSeek",
+  "builtin": true,
+  "createdAt": "2026-12-24T21:33:01.117Z",
+  "durationSec": 5.0,
+  "sourceFilename": "deepseek_03.wav",
+  "refText": "哎！那是不是可以帮我也给那条大肥鱼充一点呀，十块钱也可以的。",
+  "language": "Chinese",
+  "engine": "qwen3-tts-gguf-plus",
+  "sourceDurationSec": 5.0,
+  "pinnedDefault": true
+}

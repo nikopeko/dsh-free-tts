@@ -38,7 +38,7 @@ setup.bat
 - 调用随包附带的安装器创建 Python 虚拟环境、下载固定版本的 llama.cpp/CUDA 运行库与 FFmpeg，并安装 Python 依赖。
 - 自动在 DSH Desktop 的 harness 数据目录写入被 Git 忽略的 `dsh-free-tts.local.json`，指向已经下好的模型和运行时。完成后重启 DSH 即可。
 
-只想下载权重、不安装运行时，可运行 `py -3.14 sidecar\bootstrap.py --model-only`。内置 `gemini` 音色使用随包附带的小型合成参考音频；你可以换成自己的录音，也可以在界面里创建更多音色。下载器需要 Windows x64 上的 **Python 3.14**、可用的网络连接和足够磁盘空间（建议至少预留 8 GB）。
+只想下载权重、不安装运行时，可运行 `py -3.14 sidecar\bootstrap.py --model-only`。六个内置音色的参考录音随发布包提供，无需另行准备；你也可以换成自己的录音，或在界面里创建更多音色。下载器需要 Windows x64 上的 **Python 3.14**、可用的网络连接和足够磁盘空间（建议至少预留 8 GB）。
 
 ## 运行要求
 
@@ -80,6 +80,14 @@ dsh plugin --profile <配置名> add <dsh-free-tts-1.0.1.tgz 的路径>
 也可以在安装目录、DSH 工作目录或 DSH Desktop 的 harness 目录放置 `dsh-free-tts.local.json`，写入 `projectDir`、`pythonPath`、`refAudio`、`voicesDir`、`ffmpeg`、`logFile` 等键。该文件被 `.gitignore` 排除。必要路径缺失时，Provider 的可用性提示会直接指出缺少哪一项，不会静默启动一个不可用的引擎。
 
 测试机上的启动过程约为 6 秒模型加载加预热。运行中随时可以右键喇叭，用最上面的模型开关卸载或重新加载模型。
+
+## 内置音色与音源署名
+
+发布包内置六个固定音色：**Gemini、DeepSeek、Claude、GPT、Grok、Qwen**。
+
+**这六个音色的音源均来自 B站 UP主「牢大百科」**（Bilibili），由发布者从该 UP主公开视频中的角色语音整理为本地音色克隆参考样本。相关视频、角色声音及原录音的权利归原作者及原权利人所有；本项目仅作音源归属说明，不主张对原音频拥有权利。若原作者希望调整署名或下架相关音色，请通过仓库 Issues 联系。
+
+内部配置 ID 保持小写 `gemini`、`deepseek`、`claude`、`gpt`、`grok`、`qwen` 以兼容 DSH 音色设置；界面与元数据中的展示名为正式大小写。
 
 ## 本机数据
 

@@ -1,0 +1,13 @@
+{
+  "id": "qwen",
+  "name": "Qwen",
+  "builtin": true,
+  "createdAt": "2026-12-24T21:58:19.751Z",
+  "durationSec": 5.16,
+  "sourceFilename": "qwen_01.wav",
+  "refText": "",
+  "language": "Chinese",
+  "engine": "qwen3-tts-gguf-plus",
+  "sourceDurationSec": 5.16,
+  "pinnedDefault": true
+}

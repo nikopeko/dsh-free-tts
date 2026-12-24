@@ -30,7 +30,7 @@
     "README.md",
     "LICENSE",
     "CHANGELOG.md",
-    "assets/default-voice.wav",
+    "assets/voices/**",
     "sidecar/tts_sidecar.py",
     "sidecar/bootstrap.py",
     "sidecar/model-manifest.json",

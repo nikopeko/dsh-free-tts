@@ -104,7 +104,7 @@ function resolveConfig(raw) {
   if (!cfg.projectDir && fs.existsSync(path.join(bundledRuntime, 'qwen3_tts_gguf'))) cfg.projectDir = bundledRuntime
   if (!cfg.pythonPath && cfg.projectDir === bundledRuntime) cfg.pythonPath = path.join(bundledRuntime, '.venv', 'Scripts', 'python.exe')
   if (!cfg.refAudio) {
-    const bundledRef = path.join(HERE, 'assets', 'default-voice.wav')
+    const bundledRef = path.join(HERE, 'assets', 'voices', 'gemini.wav')
     if (fs.existsSync(bundledRef)) cfg.refAudio = bundledRef
   }
   if (!cfg.voicesDir && cfg.projectDir === bundledRuntime) cfg.voicesDir = path.join(bundledRuntime, 'voices')

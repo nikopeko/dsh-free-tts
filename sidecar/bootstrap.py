@@ -108,7 +108,7 @@ def write_local_config(model_dir: Path) -> None:
         "modelDir": str(model_dir),
         "pythonPath": str(runtime_python),
         "voicesDir": str(RUNTIME / "voices"),
-        "refAudio": str(HERE.parent / "assets" / "default-voice.wav"),
+        "refAudio": str(HERE.parent / "assets" / "voices" / "gemini.wav"),
         "ffmpeg": str(ffmpeg_hits[0]) if ffmpeg_hits else "",
     }
     out = Path(os.environ.get("APPDATA", str(Path.home()))) / "dsh-desktop" / "harness" / "dsh-free-tts.local.json"

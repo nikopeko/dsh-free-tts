@@ -1,0 +1,13 @@
+{
+  "id": "gpt",
+  "name": "GPT",
+  "builtin": true,
+  "createdAt": "2026-12-24T21:57:22.961Z",
+  "durationSec": 4.5,
+  "sourceFilename": "gpt_02.wav",
+  "refText": "",
+  "language": "Chinese",
+  "engine": "qwen3-tts-gguf-plus",
+  "sourceDurationSec": 4.5,
+  "pinnedDefault": true
+}

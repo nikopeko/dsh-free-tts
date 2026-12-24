@@ -2598,7 +2598,8 @@ def main(argv=None):
         log.info(f"voice anchor ready in {time.monotonic() - t_voice:.2f}s")
 
         builtin_profile = {
-            "id": args.voice_name, "name": args.voice_name, "builtin": True,
+            "id": args.voice_name, "name": "Gemini" if args.voice_name.lower() == "gemini" else args.voice_name,
+            "builtin": True,
             "refAudio": ref_audio, "refText": args.ref_text or "", "language": args.language,
             "hasRefText": bool((args.ref_text or "").strip()),
             "durationSec": None, "createdAt": None,
