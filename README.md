@@ -5,6 +5,9 @@
 
 > 当前版本：**v1.0.1**。已在 **DSH Desktop 0.3.0-rc.2 + Windows + NVIDIA CUDA** 环境实测通过。
 
+> [!IMPORTANT]
+> **显存需求提示：** 本插件运行的是本地 Qwen3-TTS 1.7B GGUF/ONNX 模型（Talker Q5_K + Predictor Q8_0 + FP16 ONNX 编码/解码器）。加载并预热后大约会占用 **2–3 GB 显存**（实际数值随驱动、CUDA/ONNX Runtime 版本及量化文件略有浮动）；关闭右键菜单最上面的模型开关或完全退出 DSH 后，这部分显存会自动释放。建议使用支持 CUDA 的 NVIDIA 独立显卡，**8 GB 显存更稳妥**；显存低于约 4 GB 或仅用 CPU 时，不保证能流畅实时朗读。
+
 ## 功能
 
 - **本地合成**：只监听 `127.0.0.1:8898`，输出 24 kHz 单声道 s16le 原始 PCM，不向公网暴露接口。
