@@ -1,0 +1,26 @@
+# local machine configuration and secrets
+dsh-free-tts.local.json
+*.local.json
+.env
+.env.*
+
+# internal development notes and legacy local test artifacts (not part of the public package)
+docs/
+sidecar/README.md
+sidecar/TEST_REPORT.md
+sidecar/test_*.py
+sidecar/test_*.mjs
+
+# local data: never publish private reference voices, model weights, logs or caches
+node_modules/
+release/
+*.tgz
+sidecar/__pycache__/
+__pycache__/
+*.pyc
+*.log
+gguf_voices/
+gguf_builtin_voices_backup/
+gemini-voice/
+model-base/
+.venv/

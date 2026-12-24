@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0F2A3D"/>
+      <stop offset="1" stop-color="#0B1624"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="34" y1="54" x2="94" y2="88" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#38E8C6"/>
+      <stop offset="1" stop-color="#36BFFA"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)" stroke="#1D4E63" stroke-width="2"/>
+  <path d="M38 44l12-20 14 14h0l14-14 12 20" stroke="#38E8C6" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M38 44v20M90 44v20" stroke="#38E8C6" stroke-width="6" stroke-linecap="round" opacity=".55"/>
+  <g fill="url(#wave)">
+    <rect x="36" y="68" width="7" height="16" rx="3.5"/>
+    <rect x="48" y="58" width="7" height="34" rx="3.5"/>
+    <rect x="60" y="50" width="7" height="50" rx="3.5"/>
+    <rect x="72" y="62" width="7" height="26" rx="3.5"/>
+    <rect x="84" y="70" width="7" height="12" rx="3.5"/>
+  </g>
+  <circle cx="97" cy="30" r="6" fill="#F6C453"/>
+</svg>

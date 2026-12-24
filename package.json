@@ -1,0 +1,54 @@
+{
+  "name": "dsh-free-tts",
+  "version": "1.0.1",
+  "type": "module",
+  "description": "Local read-aloud for DeepSeek Harness with Qwen3-TTS GGUF: cloned voices, pause/resume, continuous reading, bracketed-text control, pitch-preserving 0.5x-2.0x speed and model VRAM switch.",
+  "license": "MIT",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "tts",
+    "text-to-speech",
+    "qwen3-tts",
+    "local-tts",
+    "voice-cloning"
+  ],
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "assets/default-voice.wav",
+    "sidecar/tts_sidecar.py",
+    "sidecar/bootstrap.py",
+    "sidecar/model-manifest.json",
+    "runtime/**"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

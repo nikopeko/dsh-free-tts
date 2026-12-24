@@ -1,0 +1,40 @@
+# dsh-free-tts: local Qwen3-TTS GGUF provider for DSH read-aloud.
+# The official @deepseek-ai/dsh-read-aloud-bundle must be enabled before this bundle.
+# Machine-specific paths are NOT stored here. Configure them with environment variables
+# (DSH_FREE_TTS_PROJECT_DIR, DSH_FREE_TTS_PYTHON, DSH_FREE_TTS_REF_AUDIO, ...) or a local
+# dsh-free-tts.local.json; see README.md.
+- insert:
+    - id: dsh-free-tts
+      name: dsh-free-tts
+      config:
+        providerId: deepseek-tts
+        voice: gemini
+        language: Chinese
+        host: 127.0.0.1
+        port: 8898
+        modelDir: model-base
+        refText: ''
+        onnxProvider: CUDA
+        nCtx: 2048
+        temperature: 0.9
+        topP: 1.0
+        topK: 50
+        subTemperature: 0.9
+        subTopP: 1.0
+        subTopK: 50
+        seed: 42
+        subSeed: 45
+        maxSteps: 1024
+        maxCharacters: 600
+        autoStart: true
+        warmup: true
+        startupTimeoutMs: 60000
+        restartDelayMs: 3000
+        healthIntervalMs: 1000
+
+# Keep the shipped cloud provider disabled in this layer and give it a distinct id
+# so it cannot collide with the local provider registered as 'deepseek-tts'.
+- id: text-to-speech-deepseek
+  disabled: true
+  config:
+    providerId: deepseek-tts-cloud
