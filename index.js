@@ -56,6 +56,7 @@ const DEFAULTS = {
   maxSteps: 1024,
   maxCharacters: 600,
   autoStart: true,
+  modelEnabled: null,
   warmup: true,
   startupTimeoutMs: 60_000,
   restartDelayMs: 3_000,
@@ -132,6 +133,8 @@ export function apply(ctx, rawConfig) {
     ticking: false,
     voices: [cfg.voice],
     syncedVoice: '',
+    syncingVoice: '',
+    sidecarPid: null,
     voiceSyncSeq: 0,
   }
   let availabilityState = { phase: 'failed', message: '正在启动本地 Qwen3-TTS GGUF 语音引擎…' }
@@ -186,8 +189,10 @@ export function apply(ctx, rawConfig) {
         : null
       if (provider && typeof provider.voice === 'string') selected = provider.voice
     } catch (_error) { return }
-    if (!selected || selected === state.syncedVoice) return
+    if (!selected || selected === state.syncedVoice || selected === state.syncingVoice) return
     const seq = ++state.voiceSyncSeq
+    const previousSyncedVoice = state.syncedVoice
+    state.syncingVoice = selected
     try {
       const response = await fetch(`${baseUrl}/preferred-voice`, {
         method: 'POST',
@@ -199,9 +204,13 @@ export function apply(ctx, rawConfig) {
       const payload = await response.json()
       if (seq === state.voiceSyncSeq && payload && typeof payload.preferredVoice === 'string') {
         state.syncedVoice = payload.preferredVoice
-        log(`DSH selected voice synced to sidecar: ${state.syncedVoice}`)
+        if (state.syncedVoice !== previousSyncedVoice) {
+          log(`DSH selected voice synced to sidecar: ${state.syncedVoice}`)
+        }
       }
-    } catch (_error) { /* sidecar not ready yet; next snapshot/tick retries */ }
+    } catch (_error) { /* sidecar not ready yet; next snapshot/tick retries */ } finally {
+      if (state.syncingVoice === selected) state.syncingVoice = ''
+    }
   }
 
   async function probeHealth(timeoutMs = 1_200) {
@@ -303,6 +312,9 @@ export function apply(ctx, rawConfig) {
     if (cfg.ffmpeg) args.push('--ffmpeg', cfg.ffmpeg)
     if (cfg.logFile) args.push('--log-file', cfg.logFile)
     args.push(cfg.warmup ? '--warmup' : '--no-warmup')
+    if (typeof cfg.modelEnabled === 'boolean') {
+      args.push(cfg.modelEnabled ? '--model-enabled' : '--no-model-enabled')
+    }
 
     state.lastSpawnAttempt = Date.now()
     setAvailability({ phase: 'failed', message: '正在启动本地 Qwen3-TTS GGUF 语音引擎…' })
@@ -364,14 +376,22 @@ export function apply(ctx, rawConfig) {
       const health = await probeHealth()
       if (state.stopped) return
       if (health) {
+        // The same loopback sidecar may be shared by another DSH host. Its
+        // preferredVoice is not an acknowledgement of this host's selection:
+        // only re-apply once after a replacement sidecar starts, and never let a
+        // health poll overwrite syncedVoice (that caused a sync/log every tick).
+        const sidecarPid = Number.isInteger(health.pid) ? health.pid : null
+        if (state.sidecarPid !== null && sidecarPid !== null && sidecarPid !== state.sidecarPid) {
+          state.voiceSyncSeq += 1
+          state.syncedVoice = ''
+          state.syncingVoice = ''
+        }
+        if (sidecarPid !== null) state.sidecarPid = sidecarPid
         state.ready = true
         state.consecutiveSpawnFailures = 0
         state.pausedUntil = 0
         state.lastError = ''
         updateVoices(health)
-        if (typeof health.preferredVoice === 'string' && health.preferredVoice !== state.syncedVoice) {
-          state.syncedVoice = health.preferredVoice
-        }
         void syncSelectedVoice()
         setAvailability({ phase: 'ready' })
         return

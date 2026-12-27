@@ -1,8 +1,8 @@
 {
   "name": "dsh-free-tts",
-  "version": "1.0.1",
+  "version": "1.0.4",
   "type": "module",
-  "description": "Local read-aloud for DeepSeek Harness with Qwen3-TTS GGUF: cloned voices, pause/resume, continuous reading, bracketed-text control, pitch-preserving 0.5x-2.0x speed and model VRAM switch.",
+  "description": "Local read-aloud for DeepSeek Harness with Qwen3-TTS GGUF: cloned voices, pause/resume, continuous reading, bracketed-text control, pitch-preserving 0.5x-2.0x speed, model VRAM switch and persistent model autostart (off by default).",
   "license": "MIT",
   "keywords": [
     "dsh-plugin",
@@ -37,7 +37,7 @@
     "runtime/**"
   ],
   "engines": {
-    "dsh": "^0.3.0-rc.2"
+    "dsh": "^0.3.0-rc.2 || ^0.4.0-rc.1"
   },
   "dsh": {
     "bundle": {

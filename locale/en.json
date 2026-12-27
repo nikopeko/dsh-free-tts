@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "dsh-free-tts · local read-aloud",
-    "description": "Local Qwen3-TTS read-aloud for DSH with cloned voices, pause/resume, continuous reading, bracketed-text control, pitch-preserving speed and a VRAM-releasing model switch."
+    "description": "Local Qwen3-TTS read-aloud for DSH with cloned voices, pause/resume, continuous reading, bracketed-text control, pitch-preserving speed, a VRAM-releasing model switch and a persistent model autostart switch (model off by default on startup, no VRAM held)."
   }
 }

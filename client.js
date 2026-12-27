@@ -2929,7 +2929,7 @@ button[data-qwen-tts-paused="true"] i {
         let autoDisposed = false
         let autoRunner = null
         let autoAudio = null
-        let currentModelEnabled = true
+        let currentModelEnabled = false
         let modelConfirmState = null
         const AUTO_SPEED_KEY = 'qwen-tts.playback-speed.v1'
         let autoSpeed = 1
@@ -2951,8 +2951,10 @@ button[data-qwen-tts-paused="true"] i {
         let autoPointerDownAt = 0
         let autoAwaitFirstResponses = false
         let autoTrackedResponseEls = new Set()
+        let autoTrackedResponseKeys = new Set()
         let autoPausedByNavigation = false
         let autoLastTitle = typeof doc.title === 'string' ? doc.title : ''
+        let autoLastSessionId = null
         let autoButtonStyleEl = null
         const autoStyledButtons = new Set()
 
@@ -3365,9 +3367,20 @@ button[data-qwen-tts-paused="true"] i {
           }
         }
 
+        function currentConversationSessionId() {
+          try {
+            const seat = doc.querySelector('[data-conversation-region="chat"][data-conversation-session], [data-conversation-session]')
+            if (!seat) return null
+            const value = seat.getAttribute('data-conversation-session')
+            return value ? value : null
+          } catch (_error) { return null }
+        }
+
         function autoResponseNodes() {
           try {
-            return Array.from(doc.querySelectorAll('[data-chat-flow-kind="assistant-step"][data-chat-group-part="response"]'))
+            // 0.4 omits data-chat-group-part on unsplit response steps ('response' is only set on split parts);
+            // exclude reasoning parts and empty placeholder seats only.
+            return Array.from(doc.querySelectorAll('[data-chat-flow-kind="assistant-step"]:not([data-chat-group-part="reasoning"]):not([data-chat-empty])'))
           } catch (_error) { return [] }
         }
 
@@ -3375,10 +3388,30 @@ button[data-qwen-tts-paused="true"] i {
           return el.getAttribute('data-chat-flow-key') || el.getAttribute('data-chat-node-key') || ('response-' + String(index))
         }
 
+        function trackAutoNodes(nodes) {
+          autoTrackedResponseEls = new Set(nodes)
+          autoTrackedResponseKeys = new Set(nodes.map((el, index) => autoNodeKey(el, index)))
+          const sessionNow = currentConversationSessionId()
+          if (sessionNow !== null) autoLastSessionId = sessionNow
+        }
+
+        function hasConversationNavigated(sessionNow, nodes) {
+          if (sessionNow !== null) {
+            // Exact session identity: immune to virtual-list element recycling, DOM remounts and title badge changes.
+            return autoLastSessionId !== null && sessionNow !== autoLastSessionId
+          }
+          // Fallback only while the chat container is unmounted: compare stable string node keys,
+          // never DOM Element references.
+          if (autoTrackedResponseKeys.size > 0 && nodes.length > 0) {
+            return !nodes.some((el, index) => autoTrackedResponseKeys.has(autoNodeKey(el, index)))
+          }
+          return false
+        }
+
         function extractAutoResponseText(el) {
           try {
             const clone = el.cloneNode(true)
-            clone.querySelectorAll('button, svg, style, script, [role="button"], [aria-hidden="true"], pre, table, img, video, audio').forEach((x) => x.remove())
+            clone.querySelectorAll('button, svg, style, script, [role="button"], [aria-hidden="true"], [data-variant="think"], pre, table, img, video, audio').forEach((x) => x.remove())
             return String(clone.textContent || '').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\s+/g, ' ').trim()
           } catch (_error) { return '' }
         }
@@ -3389,7 +3422,7 @@ button[data-qwen-tts-paused="true"] i {
           autoFinalReadKeys = new Set()
           const nodes = autoResponseNodes()
           const now = Date.now()
-          autoTrackedResponseEls = new Set(nodes)
+          trackAutoNodes(nodes)
           // Enabled on a non-conversation page (e.g. plugin settings): the first batch of
           // reply blocks that appears after returning to a conversation is existing history,
           // not new output. Baseline it instead of reading old replies aloud.
@@ -3407,18 +3440,16 @@ button[data-qwen-tts-paused="true"] i {
           if (autoDisposed || !autoPrefs.continuous || !autoWatchReady) return
           const nodes = autoResponseNodes()
           const now = Date.now()
-          const titleNow = typeof doc.title === 'string' ? doc.title : ''
-          const titleChanged = titleNow !== autoLastTitle
-          const overlap = nodes.some((el) => autoTrackedResponseEls.has(el))
-          const domReplaced = autoTrackedResponseEls.size > 0 && !overlap
-          const navigated = domReplaced || (titleChanged && autoTrackedResponseEls.size === 0)
+          const sessionNow = currentConversationSessionId()
+          const navigated = hasConversationNavigated(sessionNow, nodes)
           if (navigated) {
             // Conversation switched: keep continuous mode enabled but automatically PAUSE it.
             // The old conversation's audio is released, the new history is baselined, and
             // the user must click a speaker once to resume auto-reading in the new dialog.
-            autoLastTitle = titleNow
+            autoLastTitle = typeof doc.title === 'string' ? doc.title : ''
             stopAutoRunner({ suppress: false })
             resetAutoWatcherBaseline()
+            trackAutoNodes(nodes)
             autoAwaitFirstResponses = false
             if (autoPrefs.continuous) {
               ensureContinuousRunner()
@@ -3429,8 +3460,7 @@ button[data-qwen-tts-paused="true"] i {
             }
             return
           }
-          if (titleChanged) autoLastTitle = titleNow
-          if (nodes.length > 0) autoTrackedResponseEls = new Set(nodes)
+          trackAutoNodes(nodes)
           if (autoAwaitFirstResponses) {
             if (nodes.length === 0) return
             resetAutoWatcherBaseline()
@@ -3521,14 +3551,11 @@ button[data-qwen-tts-paused="true"] i {
           // are misclassified as a conversation switch, aborting the first click.
           if (!autoPrefs.continuous && !manualActive) {
             autoLastTitle = titleNow
-            autoTrackedResponseEls = new Set(nodes)
+            trackAutoNodes(nodes)
             return
           }
-          const titleChanged = titleNow !== autoLastTitle
-          const overlap = nodes.some((el) => autoTrackedResponseEls.has(el))
-          const domReplaced = autoTrackedResponseEls.size > 0 && !overlap
-          if (!(domReplaced || (titleChanged && autoTrackedResponseEls.size === 0))) {
-            if (nodes.length > 0) autoTrackedResponseEls = new Set(nodes)
+          if (!hasConversationNavigated(currentConversationSessionId(), nodes)) {
+            trackAutoNodes(nodes)
             return
           }
           // Commit the new baseline BEFORE touching the DOM/status below. updateAutoStatus()
@@ -3538,7 +3565,7 @@ button[data-qwen-tts-paused="true"] i {
           // spins forever in a microtask loop (window freezes). Also mirrors the full
           // navigation transition that scanAutoResponses() performs for the debounced path.
           autoLastTitle = titleNow
-          autoTrackedResponseEls = new Set(nodes)
+          trackAutoNodes(nodes)
           // Silence the old conversation NOW (before the 140ms scan debounce) so switching
           // never leaks even a syllable from the previous chat. The scan only finalizes state.
           stopAutoRunner({ suppress: false })
@@ -3720,7 +3747,7 @@ button[data-qwen-tts-paused="true"] i {
               })
             }
             autoLastTitle = typeof doc.title === 'string' ? doc.title : ''
-            autoTrackedResponseEls = new Set(autoResponseNodes())
+            trackAutoNodes(autoResponseNodes())
             try {
               const runner = startAutoRunner('manual-all', button)
               const whole = parts.join('。 ')
@@ -3869,45 +3896,104 @@ button[data-qwen-tts-paused="true"] i {
 
         function appendModelToggle(menuEl) {
           if (!menuEl) return
-          const btn = doc.createElement('button')
-          btn.type = 'button'
-          btn.setAttribute('role', 'switch')
-          btn.setAttribute('data-qwen-model-toggle', 'true')
-          btn.style.cssText = 'display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;'
-          const track = doc.createElement('span')
-          track.style.cssText = 'position:relative;flex:0 0 34px;width:34px;height:19px;border-radius:999px;transition:background .16s;'
-          const knob = doc.createElement('span')
-          knob.style.cssText = 'position:absolute;top:2px;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:left .16s;'
-          track.appendChild(knob)
-          const copy = doc.createElement('span')
-          copy.style.cssText = 'display:flex;flex-direction:column;gap:1px;min-width:0;flex:1;'
-          const main = doc.createElement('span'); main.textContent = '本地语音模型'
-          main.style.cssText = 'font-size:13px;font-weight:700;line-height:1.45;'
-          const sub = doc.createElement('span')
-          sub.style.cssText = 'font-size:11px;line-height:1.4;opacity:.7;'
-          copy.appendChild(main); copy.appendChild(sub)
-          btn.appendChild(track); btn.appendChild(copy)
-          const paint = () => {
-            const on = currentModelEnabled === true
-            btn.setAttribute('aria-checked', on ? 'true' : 'false')
-            track.style.background = on ? '#4d8dff' : 'color-mix(in srgb,currentColor 28%,transparent)'
-            knob.style.left = on ? '17px' : '2px'
-            sub.textContent = on ? '已开启 · 占用显存，点击可关闭' : '已关闭 · 显存已释放，点击可开启'
+          const makeSwitch = (label, attribute) => {
+            const btn = doc.createElement('button')
+            btn.type = 'button'
+            btn.setAttribute('role', 'switch')
+            btn.setAttribute(attribute, 'true')
+            btn.style.cssText = 'display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;'
+            const track = doc.createElement('span')
+            track.style.cssText = 'position:relative;flex:0 0 34px;width:34px;height:19px;border-radius:999px;transition:background .16s;'
+            const knob = doc.createElement('span')
+            knob.style.cssText = 'position:absolute;top:2px;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:left .16s;'
+            track.appendChild(knob)
+            const copy = doc.createElement('span')
+            copy.style.cssText = 'display:flex;flex-direction:column;gap:1px;min-width:0;flex:1;'
+            const main = doc.createElement('span'); main.textContent = label
+            main.style.cssText = 'font-size:13px;font-weight:700;line-height:1.45;'
+            const sub = doc.createElement('span')
+            sub.style.cssText = 'font-size:11px;line-height:1.4;opacity:.7;'
+            copy.appendChild(main); copy.appendChild(sub)
+            btn.appendChild(track); btn.appendChild(copy)
+            btn.addEventListener('mouseenter', () => { btn.style.background = 'color-mix(in srgb,currentColor 8%,transparent)' })
+            btn.addEventListener('mouseleave', () => { btn.style.background = 'transparent' })
+            const paint = (on, text) => {
+              btn.setAttribute('aria-checked', on ? 'true' : 'false')
+              track.style.background = on ? '#4d8dff' : 'color-mix(in srgb,currentColor 28%,transparent)'
+              knob.style.left = on ? '17px' : '2px'
+              sub.textContent = text
+            }
+            return { btn, paint }
           }
-          paint()
-          btn.addEventListener('mouseenter', () => { btn.style.background = 'color-mix(in srgb,currentColor 8%,transparent)' })
-          btn.addEventListener('mouseleave', () => { btn.style.background = 'transparent' })
-          btn.addEventListener('click', (clickEvent) => {
+
+          let modelAutoStart = false
+          let autoStartBusy = false
+          const autoStartSwitch = makeSwitch('模型自启动', 'data-qwen-model-autostart-toggle')
+          const paintAutoStart = () => {
+            autoStartSwitch.paint(
+              modelAutoStart,
+              autoStartBusy ? '正在保存…' : (modelAutoStart ? '已开启 · 每次打开 DSH 自动启动模型' : '已关闭 · 每次打开 DSH 默认关闭模型'),
+            )
+            autoStartSwitch.btn.disabled = autoStartBusy
+          }
+          paintAutoStart()
+          autoStartSwitch.btn.addEventListener('click', async (clickEvent) => {
+            if (typeof clickEvent.preventDefault === 'function') clickEvent.preventDefault()
+            if (typeof clickEvent.stopPropagation === 'function') clickEvent.stopPropagation()
+            if (autoStartBusy) return
+            autoStartBusy = true
+            paintAutoStart()
+            try {
+              const res = await win.fetch(VOICE_API_BASE + '/model-autostart', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', accept: 'application/json' },
+                body: JSON.stringify({ enabled: !modelAutoStart }),
+              })
+              const data = await res.json()
+              if (!res.ok || !data || data.ok !== true || typeof data.enabled !== 'boolean') {
+                throw new Error((data && (data.message || data.error)) || ('HTTP ' + res.status))
+              }
+              modelAutoStart = data.enabled
+              showNotice(modelAutoStart ? '模型自启动已开启' : '模型自启动已关闭', 2200, 'success')
+            } catch (error) {
+              showNotice('模型自启动设置保存失败：' + (error && error.message ? error.message : String(error)), 3600, 'error')
+            } finally {
+              autoStartBusy = false
+              paintAutoStart()
+            }
+          })
+          menuEl.appendChild(autoStartSwitch.btn)
+          try {
+            const ctrl = new (win.AbortController || AbortController)()
+            const timer = win.setTimeout(() => { try { ctrl.abort() } catch (_error) { /* ignore */ } }, 3000)
+            win.fetch(VOICE_API_BASE + '/model-autostart', { signal: ctrl.signal, headers: { accept: 'application/json' } })
+              .then(async (res) => (res.ok ? res.json() : null))
+              .then((data) => {
+                if (autoDisposed || !data || typeof data.enabled !== 'boolean') return
+                modelAutoStart = data.enabled
+                paintAutoStart()
+              })
+              .catch(() => {})
+              .finally(() => win.clearTimeout(timer))
+          } catch (_error) { /* ignore */ }
+
+          const powerSwitch = makeSwitch('本地语音模型', 'data-qwen-model-toggle')
+          const paintPower = () => {
+            const on = currentModelEnabled === true
+            powerSwitch.paint(on, on ? '已开启 · 占用显存，点击可关闭' : '已关闭 · 显存已释放，点击可开启')
+          }
+          paintPower()
+          powerSwitch.btn.addEventListener('click', (clickEvent) => {
             if (typeof clickEvent.preventDefault === 'function') clickEvent.preventDefault()
             if (typeof clickEvent.stopPropagation === 'function') clickEvent.stopPropagation()
             if (modelConfirmState) return
-            openModelConfirm(!currentModelEnabled, paint)
+            openModelConfirm(!currentModelEnabled, paintPower)
           })
-          menuEl.appendChild(btn)
+          menuEl.appendChild(powerSwitch.btn)
           const sep = doc.createElement('div')
           sep.style.cssText = 'height:1px;margin:4px 6px 6px;background:var(--dsw-alias-border-l1,color-mix(in srgb,currentColor 14%,transparent));'
           menuEl.appendChild(sep)
-          refreshModelPowerState(paint)
+          refreshModelPowerState(paintPower)
         }
 
         function appendAutoReadingSwitches(menuEl) {

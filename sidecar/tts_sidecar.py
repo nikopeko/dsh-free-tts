@@ -10,6 +10,8 @@ Endpoints (HTTP/1.1):
   GET    /reading-mode   -> {"ok": true, "mode": "include" | "skip"}
   POST   /reading-mode   -> {"mode": "include" | "skip"}; persisted atomically as
                             plain text <voices-dir>/reading-mode.txt (never a .json)
+  GET    /model-autostart  -> {"ok": true, "enabled": bool}
+  POST   /model-autostart  -> {"enabled": bool}; persisted to <voices-dir>/model-autostart.txt
   POST   /synthesize     -> {"text", "voice"?, "language"?}; body is raw s16le PCM,
                             24000 Hz mono, streamed with Transfer-Encoding: chunked.
                             In "skip" mode paired bracketed text is stripped first;
@@ -81,6 +83,8 @@ READING_MODES = ("include", "skip")
 DEFAULT_READING_MODE = "include"
 READING_MODE_FILE = "reading-mode.txt"
 READING_MODE_BODY_MAX = 4096
+MODEL_AUTOSTART_FILE = "model-autostart.txt"
+DEFAULT_MODEL_AUTOSTART = False
 # Paired brackets removed in "skip" mode: half/full-width round, square, lenticular
 # and curly brackets, plus the tortoise-shell pair. Keys are openers.
 BRACKET_PAIRS = {
@@ -297,6 +301,52 @@ def save_reading_mode(path, mode):
         raise
 
 
+def _model_autostart_path(voices_dir):
+    return os.path.join(voices_dir, MODEL_AUTOSTART_FILE)
+
+
+def load_model_autostart(path, log=None):
+    try:
+        with open(path, "r", encoding="utf-8-sig") as fh:
+            raw = fh.read(64)
+    except FileNotFoundError:
+        return DEFAULT_MODEL_AUTOSTART
+    except (OSError, UnicodeDecodeError) as exc:
+        if log is not None:
+            log.warning(f"model autostart: cannot read {path!r} ({exc!r}); falling back to False")
+        return DEFAULT_MODEL_AUTOSTART
+    value = raw.strip().lower()
+    if value in ("true", "false"):
+        return value == "true"
+    if log is not None:
+        log.warning(f"model autostart: invalid content in {path!r}; falling back to False")
+    return DEFAULT_MODEL_AUTOSTART
+
+
+def save_model_autostart(path, enabled):
+    if not isinstance(enabled, bool):
+        raise ValueError(f"invalid model autostart value {enabled!r}")
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    fd, tmp = tempfile.mkstemp(prefix=".model-autostart.", suffix=".tmp", dir=directory)
+    try:
+        try:
+            fh = os.fdopen(fd, "w", encoding="utf-8", newline="\n")
+        except BaseException:
+            os.close(fd)
+            raise
+        with fh:
+            fh.write(("true" if enabled else "false") + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
 # ---------------------------------------------------------------------------
 # Shared state
 # ---------------------------------------------------------------------------
@@ -338,7 +388,7 @@ class SidecarState:
         self.ref_audio = None
         self.ready = False
         self.broken = False
-        self.engine_enabled = True
+        self.engine_enabled = bool(getattr(args, "model_enabled", True))
         self.engine_loading = False
         self.engine_error = None
         self.ready_at = None
@@ -365,6 +415,9 @@ class SidecarState:
         self.reading_mode_lock = threading.Lock()
         self.reading_mode = DEFAULT_READING_MODE
         self.reading_mode_path = None
+        self.model_autostart = DEFAULT_MODEL_AUTOSTART
+        self.model_autostart_path = None
+        self.model_autostart_lock = threading.Lock()
 
     def new_task_id(self):
         with self._seq_lock:
@@ -1256,6 +1309,8 @@ class SidecarHandler(BaseHTTPRequestHandler):
                 self._handle_voices_list()
             elif path in ("/reading-mode", "/reading-mode/"):
                 self._handle_reading_mode_get()
+            elif path in ("/model-autostart", "/model-autostart/"):
+                self._handle_model_autostart_get()
             elif path in ("/engine", "/engine/"):
                 self._handle_engine_get()
             elif path == "/synthesize":
@@ -1300,6 +1355,8 @@ class SidecarHandler(BaseHTTPRequestHandler):
                 self._handle_voice_create()
             elif path in ("/reading-mode", "/reading-mode/"):
                 self._handle_reading_mode_set()
+            elif path in ("/model-autostart", "/model-autostart/"):
+                self._handle_model_autostart_set()
             elif path in ("/preferred-voice", "/preferred-voice/"):
                 self._handle_preferred_voice_set()
             elif path in ("/engine", "/engine/"):
@@ -1336,6 +1393,9 @@ class SidecarHandler(BaseHTTPRequestHandler):
             elif path in ("/reading-mode", "/reading-mode/"):
                 self._discard_body()
                 self._error(405, "method_not_allowed", "use GET or POST /reading-mode", {"Allow": "GET, POST"})
+            elif path in ("/model-autostart", "/model-autostart/"):
+                self._discard_body()
+                self._error(405, "method_not_allowed", "use GET or POST /model-autostart", {"Allow": "GET, POST"})
             elif path in ("/engine", "/engine/"):
                 self._discard_body()
                 self._error(405, "method_not_allowed", "use GET or POST /engine", {"Allow": "GET, POST"})
@@ -1390,6 +1450,8 @@ class SidecarHandler(BaseHTTPRequestHandler):
                 self._error(405, "method_not_allowed", "use DELETE /voices/<id>", {"Allow": "DELETE"})
             elif path in ("/reading-mode", "/reading-mode/"):
                 self._error(405, "method_not_allowed", "use GET or POST /reading-mode", {"Allow": "GET, POST"})
+            elif path in ("/model-autostart", "/model-autostart/"):
+                self._error(405, "method_not_allowed", "use GET or POST /model-autostart", {"Allow": "GET, POST"})
             elif path in ("/engine", "/engine/"):
                 self._error(405, "method_not_allowed", "use GET or POST /engine", {"Allow": "GET, POST"})
             else:
@@ -1509,6 +1571,68 @@ class SidecarHandler(BaseHTTPRequestHandler):
         else:
             log.info(f"reading mode changed: {previous} -> {mode} path={path}")
         self._send_json(200, {"ok": True, "mode": mode})
+
+    # -- model autostart preference ("/model-autostart") ----------------------
+
+    def _handle_model_autostart_get(self):
+        self._send_json(200, {"ok": True, "enabled": self.state.model_autostart})
+
+    def _handle_model_autostart_set(self):
+        st = self.state
+        log = st.log
+        if st.stop_event.is_set():
+            self._error(503, "shutting_down", "server is shutting down")
+            return
+        if self.headers.get("Transfer-Encoding"):
+            self._error(501, "not_implemented", "chunked request bodies are not supported; send Content-Length")
+            return
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None:
+            self._error(411, "length_required", "Content-Length is required")
+            return
+        try:
+            length = int(raw_len)
+        except ValueError:
+            self._error(400, "invalid_content_length", "Content-Length must be an integer")
+            return
+        if length < 0:
+            self._error(400, "invalid_content_length", "Content-Length must not be negative")
+            return
+        if length > READING_MODE_BODY_MAX:
+            self._error(413, "payload_too_large", "request body too large")
+            return
+        if length == 0:
+            self._error(400, "invalid_json", "request body is empty")
+            return
+        raw = self.rfile.read(length)
+        if len(raw) < length:
+            self._error(400, "invalid_json", "request body ended early")
+            return
+        ctype = self.headers.get("Content-Type")
+        if ctype and ctype.split(";", 1)[0].strip().lower() != "application/json":
+            self._error(415, "unsupported_media_type", "Content-Type must be application/json")
+            return
+        try:
+            obj = json.loads(raw.decode("utf-8-sig"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            self._error(400, "invalid_json", f"invalid JSON body: {str(exc)[:120]}")
+            return
+        if not isinstance(obj, dict) or not isinstance(obj.get("enabled"), bool):
+            self._error(400, "invalid_request", 'body must be {"enabled": true|false}')
+            return
+        enabled = obj["enabled"]
+        previous = st.model_autostart
+        try:
+            with st.model_autostart_lock:
+                save_model_autostart(st.model_autostart_path, enabled)
+                st.model_autostart = enabled
+        except (OSError, ValueError) as exc:
+            log.error(f"model autostart save failed: path={st.model_autostart_path!r} enabled={enabled}: {exc!r}")
+            self._error(500, "model_autostart_save_failed", f"模型自启动设置保存失败：{exc}")
+            return
+        if previous != enabled:
+            log.info(f"model autostart changed: {previous} -> {enabled} path={st.model_autostart_path}")
+        self._send_json(200, {"ok": True, "enabled": enabled})
 
     # -- DSH selected-voice preference ----------------------------------------
 
@@ -2397,6 +2521,10 @@ def parse_args(argv=None):
     p.add_argument("--warmup", dest="warmup", action="store_true", default=True,
                    help="run one short synthesis before listening (default)")
     p.add_argument("--no-warmup", dest="warmup", action="store_false", help="skip warmup synthesis")
+    p.add_argument("--model-enabled", dest="model_enabled", action="store_true", default=None,
+                   help="override the saved model autostart preference for this run")
+    p.add_argument("--no-model-enabled", dest="model_enabled", action="store_false",
+                   help="override the saved model autostart preference with disabled for this run")
     p.add_argument("--allow-non-loopback", action="store_true", default=False,
                    help="explicitly allow binding a non-loopback address (the API has no authentication)")
     p.add_argument("--debug", action="store_true", default=False, help="verbose per-request HTTP logging")
@@ -2518,6 +2646,15 @@ def main(argv=None):
         state.reading_mode_path = _reading_mode_path(voices_dir)
         state.reading_mode = load_reading_mode(state.reading_mode_path, log)
         log.info(f"reading mode loaded: {state.reading_mode!r} from {state.reading_mode_path}")
+        state.model_autostart_path = _model_autostart_path(voices_dir)
+        state.model_autostart = load_model_autostart(state.model_autostart_path, log)
+        if args.model_enabled is None:
+            args.model_enabled = state.model_autostart
+        state.engine_enabled = args.model_enabled
+        log.info(
+            f"model autostart loaded: {state.model_autostart} from {state.model_autostart_path}; "
+            f"startup model enabled={args.model_enabled}"
+        )
         if not ffmpeg_path:
             log.warning(
                 f"ffmpeg not found (--ffmpeg {args.ffmpeg!r}, project vendor dir and PATH checked); "
@@ -2557,46 +2694,6 @@ def main(argv=None):
                 f"--language {args.language!r} is not supported; choose from {sorted(state.language_map)}"
             )
 
-        t_engine = time.monotonic()
-        try:
-            engine = TTSEngine(
-                model_dir=model_dir,
-                onnx_provider=args.onnx_provider,
-                llm_use_gpu=True,
-                subprocess_decoder=False,
-                verbose=False,
-            )
-        except Exception as exc:  # noqa: BLE001
-            log.error("engine construction raised:\n" + traceback.format_exc())
-            raise StartupError(f"TTSEngine construction failed: {exc!r}") from exc
-        if not engine:
-            raise StartupError(
-                "TTSEngine initialization failed (engine.ready is False); "
-                f"see {os.path.join(project_dir, 'log', 'latest.log')}"
-            )
-        state.engine = engine
-        log.info(f"engine loaded in {time.monotonic() - t_engine:.2f}s")
-
-        t_stream = time.monotonic()
-        stream = engine.create_stream(n_ctx=args.n_ctx)
-        if stream is None:
-            raise StartupError("engine.create_stream() returned None")
-        state.stream = stream
-        log.info(f"stream created in {time.monotonic() - t_stream:.2f}s")
-
-        t_voice = time.monotonic()
-        try:
-            ok = stream.set_voice(ref_audio, args.ref_text)
-        except Exception as exc:  # noqa: BLE001
-            log.error("set_voice raised:\n" + traceback.format_exc())
-            raise StartupError(f"set_voice raised for {ref_audio}: {exc!r}") from exc
-        if not ok or getattr(stream, "voice", None) is None:
-            raise StartupError(
-                f"set_voice failed for {ref_audio} "
-                f"(see {os.path.join(project_dir, 'log', 'latest.log')})"
-            )
-        log.info(f"voice anchor ready in {time.monotonic() - t_voice:.2f}s")
-
         builtin_profile = {
             "id": args.voice_name, "name": "Gemini" if args.voice_name.lower() == "gemini" else args.voice_name,
             "builtin": True,
@@ -2606,14 +2703,57 @@ def main(argv=None):
         }
         _init_voice_registry(state, builtin_profile)
 
-        _install_decoder_wrapper(state)
+        if args.model_enabled:
+            t_engine = time.monotonic()
+            try:
+                engine = TTSEngine(
+                    model_dir=model_dir,
+                    onnx_provider=args.onnx_provider,
+                    llm_use_gpu=True,
+                    subprocess_decoder=False,
+                    verbose=False,
+                )
+            except Exception as exc:  # noqa: BLE001
+                log.error("engine construction raised:\n" + traceback.format_exc())
+                raise StartupError(f"TTSEngine construction failed: {exc!r}") from exc
+            if not engine:
+                raise StartupError(
+                    "TTSEngine initialization failed (engine.ready is False); "
+                    f"see {os.path.join(project_dir, 'log', 'latest.log')}"
+                )
+            state.engine = engine
+            log.info(f"engine loaded in {time.monotonic() - t_engine:.2f}s")
 
-        if args.warmup:
-            t_warm = time.monotonic()
-            _run_warmup(state)
-            log.info(f"warmup finished in {time.monotonic() - t_warm:.2f}s")
+            t_stream = time.monotonic()
+            stream = engine.create_stream(n_ctx=args.n_ctx)
+            if stream is None:
+                raise StartupError("engine.create_stream() returned None")
+            state.stream = stream
+            log.info(f"stream created in {time.monotonic() - t_stream:.2f}s")
+
+            t_voice = time.monotonic()
+            try:
+                ok = stream.set_voice(ref_audio, args.ref_text)
+            except Exception as exc:  # noqa: BLE001
+                log.error("set_voice raised:\n" + traceback.format_exc())
+                raise StartupError(f"set_voice raised for {ref_audio}: {exc!r}") from exc
+            if not ok or getattr(stream, "voice", None) is None:
+                raise StartupError(
+                    f"set_voice failed for {ref_audio} "
+                    f"(see {os.path.join(project_dir, 'log', 'latest.log')})"
+                )
+            log.info(f"voice anchor ready in {time.monotonic() - t_voice:.2f}s")
+
+            _install_decoder_wrapper(state)
+
+            if args.warmup:
+                t_warm = time.monotonic()
+                _run_warmup(state)
+                log.info(f"warmup finished in {time.monotonic() - t_warm:.2f}s")
+            else:
+                log.info("warmup skipped (--no-warmup)")
         else:
-            log.info("warmup skipped (--no-warmup)")
+            log.info("model disabled at startup; sidecar HTTP service remains online")
 
         parent_identity = None
         if args.parent_pid is not None:
